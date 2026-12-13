@@ -1,9 +1,6 @@
-import { TILE, COLS, ROWS, VIEW_W, VIEW_H } from '../core/Constants.js';
+import { TILE, VIEW_W, VIEW_H, TILE_TYPE } from '../core/Constants.js';
 import { hash2 } from '../utils/Math.js';
-
-function isWall(col, row) {
-  return col === 0 || col === COLS - 1 || row <= 1 || row >= ROWS - 2;
-}
+import { getTile } from './DungeonMap.js';
 
 function shade(base, amount) {
   const c = base.map((v) => Math.max(0, Math.min(255, Math.round(v + amount))));
@@ -62,33 +59,114 @@ function drawWallTile(ctx, col, row, x, y) {
   ctx.fillRect(x, y + 17, TILE, 2);
 }
 
-// 정적인 배경은 한 번만 그려 두고 매 프레임 복사한다 (성능)
-export function createFloorCanvas() {
+// 바닥과 맞닿지 않은 벽 안쪽은 어두운 단색으로 처리
+function drawDeepWall(ctx, x, y) {
+  ctx.fillStyle = '#0b0910';
+  ctx.fillRect(x, y, TILE, TILE);
+}
+
+// 기둥 장애물
+function drawPillar(ctx, col, row, x, y) {
+  drawFloorTile(ctx, col, row, x, y);
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(x + 4, y + 24, 24, 6);
+  ctx.fillStyle = '#3d3a50';
+  ctx.fillRect(x + 6, y + 4, 20, 24);
+  ctx.fillStyle = '#55506b';
+  ctx.fillRect(x + 6, y + 4, 6, 24);
+  ctx.fillStyle = '#2a2638';
+  ctx.fillRect(x + 22, y + 4, 4, 24);
+  ctx.fillStyle = '#6a6484';
+  ctx.fillRect(x + 4, y + 2, 24, 4);
+  ctx.fillStyle = '#2a2638';
+  ctx.fillRect(x + 4, y + 26, 24, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(x + 14, y + 10, 2, 2);
+  ctx.fillRect(x + 16, y + 12, 2, 2);
+  ctx.fillRect(x + 16, y + 16, 2, 4);
+}
+
+// 던전 출입구: 벽에 박힌 아치형 문
+function drawEntrance(ctx, col, row, x, y) {
+  drawWallTile(ctx, col, row, x, y);
+  ctx.fillStyle = '#6a6484';
+  ctx.fillRect(x + 2, y, 28, TILE);
+  ctx.fillStyle = '#3a3550';
+  ctx.fillRect(x + 4, y + 2, 24, 30);
+  ctx.fillStyle = '#05030a';
+  ctx.fillRect(x + 7, y + 9, 18, 23);
+  ctx.fillRect(x + 9, y + 6, 14, 3);
+  ctx.fillRect(x + 11, y + 4, 10, 2);
+  ctx.fillStyle = '#e8c860';
+  ctx.fillRect(x + 14, y + 1, 4, 4);
+  ctx.fillStyle = 'rgba(232,120,40,0.35)';
+  ctx.fillRect(x + 9, y + 24, 14, 8);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(x + 2, y, 2, TILE);
+}
+
+function isWallLike(t) {
+  return t === TILE_TYPE.WALL || t === TILE_TYPE.ENTRANCE;
+}
+
+function isOpen(t) {
+  return t === TILE_TYPE.FLOOR || t === TILE_TYPE.PILLAR;
+}
+
+function touchesOpen(map, col, row) {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (isOpen(getTile(map, col + dc, row + dr))) return true;
+    }
+  }
+  return false;
+}
+
+// 맵 전체를 한 번만 그려 두고, 매 프레임 카메라 영역만 복사한다 (성능)
+export function createMapCanvas(map) {
+  const canvas = document.createElement('canvas');
+  canvas.width = map.cols * TILE;
+  canvas.height = map.rows * TILE;
+  const ctx = canvas.getContext('2d');
+
+  for (let row = 0; row < map.rows; row++) {
+    for (let col = 0; col < map.cols; col++) {
+      const x = col * TILE;
+      const y = row * TILE;
+      const t = getTile(map, col, row);
+      if (t === TILE_TYPE.FLOOR) drawFloorTile(ctx, col, row, x, y);
+      else if (t === TILE_TYPE.PILLAR) drawPillar(ctx, col, row, x, y);
+      else if (t === TILE_TYPE.ENTRANCE) drawEntrance(ctx, col, row, x, y);
+      else if (touchesOpen(map, col, row)) drawWallTile(ctx, col, row, x, y);
+      else drawDeepWall(ctx, x, y);
+    }
+  }
+
+  // 벽 옆 바닥에 그림자
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  for (let row = 0; row < map.rows; row++) {
+    for (let col = 0; col < map.cols; col++) {
+      if (getTile(map, col, row) !== TILE_TYPE.FLOOR) continue;
+      const x = col * TILE;
+      const y = row * TILE;
+      if (isWallLike(getTile(map, col, row - 1))) ctx.fillRect(x, y, TILE, 6);
+      if (isWallLike(getTile(map, col - 1, row))) ctx.fillRect(x, y, 6, TILE);
+    }
+  }
+
+  return canvas;
+}
+
+// 어두운 던전 분위기를 위한 화면 비네팅 (화면 고정, 한 번만 생성)
+export function createVignetteCanvas() {
   const canvas = document.createElement('canvas');
   canvas.width = VIEW_W;
   canvas.height = VIEW_H;
   const ctx = canvas.getContext('2d');
-
-  for (let row = 0; row < ROWS; row++) {
-    for (let col = 0; col < COLS; col++) {
-      const x = col * TILE;
-      const y = row * TILE;
-      if (isWall(col, row)) drawWallTile(ctx, col, row, x, y);
-      else drawFloorTile(ctx, col, row, x, y);
-    }
-  }
-
-  // 벽 안쪽 그림자
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.fillRect(TILE, TILE * 2, VIEW_W - TILE * 2, 6);
-  ctx.fillRect(TILE, TILE * 2, 6, VIEW_H - TILE * 4);
-
-  // 어두운 던전 분위기를 위한 비네팅
   const g = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 120, VIEW_W / 2, VIEW_H / 2, 460);
   g.addColorStop(0, 'rgba(0,0,0,0)');
   g.addColorStop(1, 'rgba(0,0,10,0.65)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-
   return canvas;
 }
