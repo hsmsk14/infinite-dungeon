@@ -58,7 +58,7 @@ export class Monster {
     if (this.boss || this.elite) {
       this.stun = this.kx = this.ky = 0;
       if (this.state === 'idle') this.state = 'chase';
-    } else this.state = 'chase';
+    } else if (this.state !== 'windup') this.state = 'chase';
     return false;
   }
 
