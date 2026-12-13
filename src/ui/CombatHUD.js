@@ -48,14 +48,28 @@ export function drawCombatHUD(ctx, game) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#d83a3a';
     ctx.font = 'bold 36px monospace';
-    ctx.fillText('YOU DIED', VIEW_W / 2, VIEW_H / 2 - 14);
+    ctx.fillText('YOU DIED', VIEW_W / 2, 110);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#e8e0f0';
+    ctx.fillText(`도달 ${game.floor}층   LV ${game.player.level}   처치 ${game.combat.kills}`, VIEW_W / 2, 158);
+    const best = game.best;
+    if (best) {
+      ctx.font = 'bold 13px monospace';
+      ctx.fillStyle = '#c9c4d8';
+      ctx.fillText(`최고 기록  ${best.floor}층 · 처치 ${best.kills}`, VIEW_W / 2, 190);
+    }
+    if (game.newBest) {
+      ctx.font = 'bold 18px monospace';
+      ctx.fillStyle = '#ffd24a';
+      ctx.fillText('신기록!', VIEW_W / 2, 222);
+    }
     if (game.deadTime >= COMBAT.restartDelay) {
       ctx.fillStyle = '#f0d890';
       ctx.font = 'bold 14px monospace';
       ctx.fillText(
         game.touch.enabled ? '오른쪽 화면을 터치해 다시 시작' : 'SPACE / J / 클릭: 다시 시작',
         VIEW_W / 2,
-        VIEW_H / 2 + 24
+        276
       );
     }
   }

@@ -15,6 +15,8 @@ import { drawHurtFlash, drawCombatHUD } from '../ui/CombatHUD.js';
 import { clamp, normalize } from '../utils/Math.js';
 import { newHero, recalc, reward, rollItem } from '../systems/Progression.js';
 import { saveRun } from '../systems/RunSave.js';
+import { readBest, updateBest } from '../systems/BestRecord.js';
+import { sound } from '../systems/Audio.js';
 import { drawSites } from '../ui/Sites.js';
 import { Panels } from '../ui/Panels.js';
 
@@ -38,6 +40,8 @@ export class Game {
     this.touch = new TouchControls(canvas, this.input);
     this.panels = new Panels(this);
     this.notices = [];
+    this.deadUi = document.querySelector('#dead');
+    document.querySelector('#to-title').onclick = () => location.reload();
     this.saveTimer = 0;
     window.addEventListener('pagehide', () => this.save());
     document.addEventListener('visibilitychange', () => {
@@ -81,6 +85,8 @@ export class Game {
     this.canvas.style.width = cssW + 'px';
     this.canvas.style.height = cssH + 'px';
     this.panels.resize(cssW, cssH);
+    this.deadUi.style.width = cssW + 'px';
+    this.deadUi.style.height = cssH + 'px';
     this.canvas.width = Math.max(1, Math.round(cssW * dpr));
     this.canvas.height = Math.max(1, Math.round(cssH * dpr));
     this.renderScale = this.canvas.width / VIEW_W;
@@ -167,6 +173,7 @@ export class Game {
     if (boss && boss.state !== 'idle' && !this.bossSeen) {
       this.bossSeen = true;
       this.notify(`◆ BOSS  ${boss.type.name} ◆`, '#ff8e84');
+      sound.play('boss');
     }
 
     if (p.hp <= 0) {
@@ -174,6 +181,10 @@ export class Game {
       this.deadTime = 0;
       p.moving = false;
       p.frame = 0;
+      this.newBest = updateBest(this.floor, this.combat.kills);
+      this.best = readBest();
+      this.deadUi.hidden = false;
+      sound.play('death');
       this.save();
     }
 
@@ -199,6 +210,7 @@ export class Game {
     this.dash.y = dy;
     this.dash.t = DASH.time;
     this.dash.cd = DASH.cooldown;
+    sound.play('dash');
     this.combat.invuln = Math.max(this.combat.invuln, DASH.time + 0.06);
   }
 
@@ -232,6 +244,7 @@ export class Game {
   }
 
   restart(data = null) {
+    this.deadUi.hidden = true;
     this.seed = data?.seed ?? ((Math.random() * 4294967296) >>> 0);
     this.player = Object.assign(new Player(), newHero(), data?.player);
     recalc(this.player);

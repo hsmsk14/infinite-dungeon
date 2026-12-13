@@ -112,6 +112,9 @@ body { user-select: none; -webkit-user-select: none; }
   pointer-events: none;
   container-type: size;
 }
+#dead { position: absolute; pointer-events: none; container-type: size; }
+#to-title { position: absolute; left: 50%; top: 82%; transform: translateX(-50%); pointer-events: auto; width: 24cqw; height: 9cqh; padding: 0; font-size: clamp(11px, 2cqw, 22px); }
+#to-title:active { transform: translateX(-50%) translateY(1px); }
 #controls button { pointer-events: auto; touch-action: none; padding: 0; font-size: clamp(10px, 1.55cqw, 21px); }
 #tools, #casts { position: absolute; display: flex; gap: .65cqw; }
 #tools { right: 14.5%; top: 2%; }
