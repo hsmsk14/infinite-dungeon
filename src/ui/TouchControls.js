@@ -46,9 +46,9 @@ export class TouchControls {
   }
 
   onDown(e) {
+    if (!this.active || this.input.suspended) return;
     this.canvas.focus();
-    if (!this.active) return;
-    if (e.pointerType === 'mouse') {
+    if (!this.enabled && e.pointerType === 'mouse') {
       if (e.button === 0) {
         this.input.mouseAttack = true;
         this.input.queuePress();
@@ -78,14 +78,14 @@ export class TouchControls {
   }
 
   onMove(e) {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' && !this.enabled) return;
     if (e.pointerId === this.stickId) {
       this.updateStick(this.toLocal(e));
     }
   }
 
   onUp(e) {
-    if (e.pointerType === 'mouse') {
+    if (e.pointerType === 'mouse' && !this.enabled) {
       this.input.mouseAttack = false;
       return;
     }

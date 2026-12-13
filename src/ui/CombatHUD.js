@@ -12,7 +12,7 @@ function panel(ctx, x, y, w, h) {
 
 // 피격 시 화면이 붉게 번쩍인다 (HUD 아래에 그린다)
 export function drawHurtFlash(ctx, combat, player) {
-  if (player.hp <= 0 || combat.invuln <= 0) return;
+  if (player.hp <= 0 || combat.invuln <= 0 || combat.shake <= 0) return;
   const a = (0.3 * combat.invuln) / COMBAT.invuln;
   ctx.fillStyle = 'rgba(190,20,20,' + a.toFixed(3) + ')';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -36,7 +36,10 @@ export function drawCombatHUD(ctx, game) {
   if (!game.touch.enabled) {
     ctx.fillStyle = '#c9c4d8';
     ctx.textAlign = 'left';
-    ctx.fillText('SPACE / J / 클릭: 공격   SHIFT / L: 대시', 16, VIEW_H - 20);
+    ctx.fillText('SPACE / J / K / 클릭: 공격', 16, VIEW_H - 20);
+    ctx.textAlign = 'right';
+    ctx.fillText('SHIFT / L: 대시', VIEW_W - 16, VIEW_H - 34);
+    ctx.fillText('E: 사용   ESC: 일시정지', VIEW_W - 16, VIEW_H - 20);
   }
 
   if (game.state === 'dead') {

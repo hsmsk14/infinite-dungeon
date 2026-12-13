@@ -53,6 +53,9 @@ export const MINIMAP = {
 
 // 몬스터 종류별 능력치 (speed: 초당 픽셀, windup: 공격 준비 시간(초), cooldown: 공격 후 대기(초))
 export const MONSTER_TYPES = {
+  shade: { name: '망령', hp: 32, speed: 63, damage: 9, aggroRange: 230, attackRange: 155, windup: .85, cooldown: 1.55, barY: 38 },
+  guardian: { name: '잿빛 파수꾼', hp: 310, speed: 64, damage: 17, aggroRange: 280, attackRange: 140, windup: 1, cooldown: 1.35, barY: 56 },
+  oracle: { name: '심연의 예언자', hp: 290, speed: 60, damage: 16, aggroRange: 290, attackRange: 205, windup: .95, cooldown: 1.2, barY: 56 },
   slime: { name: 'SLIME', hp: 30, speed: 52, damage: 6, aggroRange: 150, attackRange: 22, windup: 0.45, cooldown: 1.2, barY: 26 },
   goblin: { name: 'GOBLIN', hp: 45, speed: 78, damage: 10, aggroRange: 190, attackRange: 24, windup: 0.35, cooldown: 1.0, barY: 38 },
 };

@@ -73,7 +73,7 @@ export class FlowField {
 }
 
 // 두 점 사이에 벽이 없는가? 몸 폭을 고려해 평행한 광선 3개를 검사한다.
-export function hasLineOfSight(map, x1, y1, x2, y2) {
+export function hasLineOfSight(map, x1, y1, x2, y2, margin = 7) {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const len = Math.hypot(dx, dy);
@@ -81,7 +81,7 @@ export function hasLineOfSight(map, x1, y1, x2, y2) {
   const nx = -dy / len;
   const ny = dx / len;
   const steps = Math.max(1, Math.ceil(len / 8));
-  for (const off of [0, -7, 7]) {
+  for (const off of margin ? [0, -margin, margin] : [0]) {
     const ax = x1 + nx * off;
     const ay = y1 + ny * off;
     const bx = x2 + nx * off;

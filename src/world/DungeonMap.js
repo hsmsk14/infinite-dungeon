@@ -1,7 +1,7 @@
 import { MAP_COLS, MAP_ROWS, TILE, TILE_TYPE } from '../core/Constants.js';
 
 // 시드 기반 난수 생성기 (mulberry32). 같은 시드면 같은 결과.
-function createRng(seed) {
+export function createRng(seed) {
   let a = seed >>> 0;
   return function () {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -62,10 +62,11 @@ function overlaps(a, b, pad) {
 }
 
 // 던전 맵 생성: 방 여러 개 + 복도 + 기둥 + 출입구
-export function generateDungeon(seed) {
+export function generateDungeon(seed, floor = 1) {
   const rng = createRng(seed);
   const map = {
     cols: MAP_COLS,
+    seed, floor,
     rows: MAP_ROWS,
     tiles: new Uint8Array(MAP_COLS * MAP_ROWS), // 0 = 벽
     rooms: [],
@@ -75,25 +76,28 @@ export function generateDungeon(seed) {
 
   // 1) 방 배치 (서로 겹치지 않게)
   const rooms = [];
-  for (let attempt = 0; attempt < 400 && rooms.length < 9; attempt++) {
+  for (let attempt = 0; attempt < 500 && rooms.length < 8 + floor % 3; attempt++) {
     const w = 7 + Math.floor(rng() * 6); // 7~12
     const h = 6 + Math.floor(rng() * 5); // 6~10
     const x = 2 + Math.floor(rng() * (MAP_COLS - w - 4));
     const y = 3 + Math.floor(rng() * (MAP_ROWS - h - 6));
     const room = { x, y, w, h, cx: x + Math.floor(w / 2), cy: y + Math.floor(h / 2) };
-    if (rooms.some((other) => overlaps(room, other, 3))) continue;
+    if (rooms.some((other) => overlaps(room, other, attempt < 250 ? 3 : 1))) continue;
     rooms.push(room);
     carveRoom(map, room);
   }
 
   // 2) 왼쪽 방부터 차례로 복도로 연결 (모든 방이 이어지는 것이 보장됨)
+  if (rooms.length < 7) return generateDungeon((seed + 1) >>> 0, floor);
   rooms.sort((a, b) => a.cx - b.cx);
   for (let i = 0; i < rooms.length - 1; i++) {
-    carveCorridor(map, rooms[i], rooms[i + 1]);
+    if (rng() < .5) carveCorridor(map, rooms[i], rooms[i + 1]);
+    else carveCorridor(map, rooms[i + 1], rooms[i]);
   }
   // 첫 방과 마지막 방도 이어 순환 경로를 만든다
   if (rooms.length > 2) {
     carveCorridor(map, rooms[rooms.length - 1], rooms[0]);
+    if (floor % 2 === 0) carveCorridor(map, rooms[1], rooms[4]);
   }
   map.rooms = rooms;
 
@@ -149,5 +153,14 @@ export function generateDungeon(seed) {
     }
   }
 
+  const middle = rooms.slice(1, -1);
+  for (const kind of ['treasure', 'shop', 'rest', 'event']) {
+    middle.splice(Math.floor(rng() * middle.length), 1)[0].kind = kind;
+  }
+  rooms[rooms.length - 1].kind = 'exit';
+  map.sites = rooms.filter(room => room.kind).map(room => {
+    setTile(map, room.cx, room.cy, TILE_TYPE.FLOOR);
+    return { kind: room.kind, x: (room.cx + .5) * TILE, y: (room.cy + .5) * TILE + 5 };
+  });
   return map;
 }

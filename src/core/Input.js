@@ -26,6 +26,7 @@ export class Input {
   }
 
   onKeyDown(e) {
+    if (this.suspended || e.target?.tagName === 'BUTTON') return;
     if (DASH_KEYS.has(e.code)) {
       e.preventDefault();
       if (!e.repeat) this.dashQueued = true;
@@ -44,8 +45,10 @@ export class Input {
   }
 
   onKeyUp(e) {
+    // 포커스가 HUD로 이동한 뒤에도 이전에 누른 키는 반드시 해제한다.
+    if (this.suspended) return;
     if (ATTACK_KEYS.has(e.code)) {
-      e.preventDefault();
+      if (this.attackKeys.has(e.code)) e.preventDefault();
       this.attackKeys.delete(e.code);
       return;
     }

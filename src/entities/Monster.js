@@ -5,10 +5,18 @@ import { hasLineOfSight } from '../systems/Pathfinding.js';
 // 몬스터: 위치(x, y)는 발 중앙 기준 (플레이어와 같음)
 // 상태: idle(배회) -> chase(추적) -> windup(공격 준비) -> chase ... / dying(사망 연출)
 export class Monster {
-  constructor(id, typeId, x, y) {
+  constructor(id, typeId, x, y, floor = 1, elite = false) {
     this.id = id;
     this.typeId = typeId;
-    this.type = MONSTER_TYPES[typeId];
+    this.elite = elite;
+    this.boss = typeId === 'guardian' || typeId === 'oracle';
+    this.turn = 0;
+    this.burst = 0;
+    this.zones = [];
+    this.type = { ...MONSTER_TYPES[typeId] };
+    this.type.hp = Math.round(this.type.hp * (1 + .18 * (floor - 1)) * (elite ? 1.8 : 1));
+    this.type.damage = Math.round((this.type.damage + (floor - 1) * 1.15) * (elite ? 1.4 : 1));
+    this.type.speed *= 1 + Math.min(.35, (floor - 1) * .025);
     this.x = x;
     this.y = y;
     this.homeX = x;
@@ -47,13 +55,52 @@ export class Monster {
       this.deathTime = 0;
       return true;
     }
-    this.state = 'chase'; // 맞으면 공격 준비가 끊기고 플레이어를 추적한다
+    if (this.boss || this.elite) {
+      this.stun = this.kx = this.ky = 0;
+      if (this.state === 'idle') this.state = 'chase';
+    } else this.state = 'chase';
     return false;
+  }
+
+  get phase() { return this.boss && this.hp <= this.maxHp / 2 ? 2 : 1; }
+
+  // 경고 표시와 실제 판정에 같은 영역을 사용한다.
+  prepare(p) {
+    const circle = (x, y, r) => ({ x, y, r });
+    const at = r => circle(p.x, p.y, r);
+    const self = r => circle(this.x, this.y, r);
+    const enraged = this.phase === 2;
+    this.turn++;
+    this.windupTimer = this.type.windup * (enraged ? .82 : 1);
+    switch (this.typeId) {
+      case 'oracle': {
+        this.zones = [at(42)];
+        const count = enraged ? 8 : 4;
+        for (let i = 0; i < count; i++) {
+          const a = (i / count + this.turn / 16) * Math.PI * 2;
+          this.zones.push(circle(p.x + 90 * Math.cos(a), p.y + 90 * Math.sin(a), 31));
+        }
+        break;
+      }
+      case 'guardian': {
+        if (this.turn % 2 === 0) this.zones = [self(enraged ? 112 : 78)];
+        else {
+          const a = Math.atan2(p.y - this.y, p.x - this.x);
+          this.zones = Array.from({ length: enraged ? 8 : 6 }, (_, i) =>
+            circle(this.x + i * 29 * Math.cos(a), this.y + i * 29 * Math.sin(a), enraged ? 48 : 35));
+        }
+        break;
+      }
+      case 'shade': this.zones = [at(35)]; break;
+      case 'slime': this.zones = [self(36)]; break;
+      default: this.zones = [at(24)];
+    }
   }
 
   // w = { player, map, flow, onHitPlayer }
   update(dt, w) {
     this.animTime += dt;
+    this.burst = Math.max(0, this.burst - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
     if (this.state === 'dying') {
       this.deathTime += dt;
@@ -96,11 +143,13 @@ export class Monster {
     } else if (this.state === 'chase') {
       if (!alive || dist > t.aggroRange * MONSTER.loseRangeMul) {
         this.state = 'idle';
-      } else if (dist <= t.attackRange && this.attackCd <= 0) {
+      } else if (dist <= t.attackRange && this.attackCd <= 0 && hasLineOfSight(w.map, this.x, this.y - 5, p.x, p.y - 5, 0)) {
         this.state = 'windup';
-        this.windupTimer = t.windup;
+        this.prepare(p);
         this.facing = dx < 0 ? -1 : 1;
-      } else if (dist > t.attackRange * 0.7) {
+      } else if (this.typeId === 'shade' && dist < 74 && this.attackCd > 0) {
+        this.step(-dx / (dist || 1), -dy / (dist || 1), t.speed * dt, w.map);
+      } else if (dist > t.attackRange * 0.7 || !hasLineOfSight(w.map, this.x, this.y - 5, p.x, p.y - 5, 0)) {
         this.chaseMove(dt, w, dx, dy);
       }
     } else if (this.state === 'windup') {
@@ -108,8 +157,10 @@ export class Monster {
       if (Math.abs(dx) > 1) this.facing = dx < 0 ? -1 : 1;
       if (this.windupTimer <= 0) {
         // 준비 동안 플레이어가 멀리 피했으면 헛스윙
-        if (alive && dist <= t.attackRange + 12) w.onHitPlayer(this);
-        this.attackCd = t.cooldown;
+        if (alive && this.zones.some(z => Math.hypot(p.x - z.x, p.y - z.y) <= z.r) &&
+            hasLineOfSight(w.map, this.x, this.y - 5, p.x, p.y - 5, 0)) w.onHitPlayer(this);
+        this.attackCd = t.cooldown * (this.phase === 2 ? .58 : 1);
+        this.burst = .18;
         this.state = 'chase';
       }
     }
@@ -164,10 +215,10 @@ export class Monster {
 
   // 임시 픽셀 아트를 코드로 그린다. (플레이어와 같은 16x16 도트, 1도트 = 2픽셀)
   draw(ctx) {
-    const u = 2;
+    const u = this.boss ? 3 : 2;
     const dying = this.state === 'dying';
-    const ox = Math.round(this.x) - 16;
-    let oy = Math.round(this.y) - 32;
+    const ox = Math.round(this.x) - 8 * u;
+    let oy = Math.round(this.y) - 16 * u;
 
     ctx.save();
     if (dying) {
@@ -177,12 +228,15 @@ export class Monster {
     }
 
     // 공격 준비: 바닥에 붉은 경고 범위가 점점 진해진다
-    if (this.state === 'windup') {
-      const prog = 1 - this.windupTimer / this.type.windup;
-      ctx.fillStyle = 'rgba(255,50,50,' + (0.12 + 0.22 * prog).toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.ellipse(this.x, this.y - 2, this.type.attackRange + 6, (this.type.attackRange + 6) * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
+    if (this.state === 'windup' || this.burst > 0) {
+      ctx.strokeStyle = this.burst > 0 ? '#ffe8bc' : '#ff655c';
+      ctx.fillStyle = this.burst > 0 ? '#ffad524d' : '#ed333322';
+      for (const z of this.zones) {
+        ctx.beginPath();
+        ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     const flash = this.hitFlash > 0;
@@ -198,7 +252,20 @@ export class Monster {
     ctx.fillRect(ox + 4 * u, oy + 15 * u, 8 * u, u);
 
     if (this.typeId === 'slime') this.drawSlime(rect);
-    else this.drawGoblin(rect);
+    else if (this.typeId === 'goblin') this.drawGoblin(rect);
+    else {
+      const color = this.typeId === 'guardian' ? '#c86535' : this.boss ? '#984ae3' : '#538bb6';
+      rect(3, 6, 10, 8, '#211930');
+      rect(4, 3, 8, 9, color);
+      rect(5, 5, 6, 4, '#161424');
+      rect(6, 6, 4, 1, this.phase === 2 ? '#ff5035' : '#89fff7');
+      for (const x of [2, 11]) rect(x, 9, 3, 5, color);
+      if (this.boss) for (const x of [3, 7, 11]) rect(x, 0, 2, 4, '#f6c459');
+    }
+    if (this.elite) {
+      rect(6, -2, 4, 2, '#ffc440');
+      rect(7, -3, 2, 4, '#fff9b3');
+    }
     ctx.restore();
   }
 
@@ -260,7 +327,7 @@ export class Monster {
     ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
     ctx.fillStyle = '#5a1818';
     ctx.fillRect(bx, by, w, h);
-    ctx.fillStyle = '#d83a3a';
+    ctx.fillStyle = this.elite ? '#ffc440' : '#d83a3a';
     ctx.fillRect(bx, by, fill, h);
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.fillRect(bx, by, fill, 1);

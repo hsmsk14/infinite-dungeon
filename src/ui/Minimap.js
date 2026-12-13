@@ -1,6 +1,6 @@
 import { TILE, TILE_TYPE, MINIMAP } from '../core/Constants.js';
 import { getTile } from '../world/DungeonMap.js';
-import { clamp } from '../utils/Math.js';
+import { sites } from './Sites.js';
 
 const COLORS = {
   [TILE_TYPE.WALL]: '#241f33',
@@ -23,6 +23,15 @@ export class Minimap {
     this.lastCol = -999;
     this.lastRow = -999;
     this.time = 0;
+  }
+
+  restore(seen) {
+    this.explored.set(seen);
+    seen.forEach((visited, i) => {
+      if (!visited) return;
+      this.mctx.fillStyle = COLORS[this.map.tiles[i]];
+      this.mctx.fillRect((i % this.map.cols) * this.s, Math.floor(i / this.map.cols) * this.s, this.s, this.s);
+    });
   }
 
   // 플레이어가 타일을 옮길 때만 주변을 기록한다
@@ -50,21 +59,27 @@ export class Minimap {
     }
   }
 
-  draw(ctx, player) {
+  draw(ctx, player, game) {
     const { x, y, w, h } = MINIMAP;
     ctx.fillStyle = '#05040a';
     ctx.fillRect(x, y, w, h);
 
-    // 플레이어가 미니맵 중앙에 오도록 원본에서 잘라 온다
-    const px = (player.x / TILE) * this.s;
-    const py = ((player.y - 8) / TILE) * this.s;
-    const sx = clamp(Math.round(px - w / 2), 0, this.canvas.width - w);
-    const sy = clamp(Math.round(py - h / 2), 0, this.canvas.height - h);
-    ctx.drawImage(this.canvas, sx, sy, w, h, x, y, w, h);
-
-    // 실시간 플레이어 위치 (깜빡이는 점)
-    const dx = Math.round(x + px - sx);
-    const dy = Math.round(y + py - sy);
+    ctx.drawImage(this.canvas, x, y, w, h);
+    const px = obj => Math.round(x + w * obj.x / (TILE * this.map.cols));
+    const py = obj => Math.round(y + h * (obj.y - 5) / (TILE * this.map.rows));
+    for (const site of this.map.sites) {
+      if (game.done.includes(site.kind)) continue;
+      ctx.fillStyle = sites[site.kind][1];
+      ctx.fillRect(px(site) - 2, py(site) - 2, 4, 4);
+    }
+    for (const m of game.monsters.list) {
+      if (m.hp <= 0 || Math.hypot(m.x - player.x, m.y - player.y) > 210) continue;
+      ctx.fillStyle = '#ff6060';
+      ctx.fillRect(px(m) - 1, py(m) - 1, 2, 2);
+    }
+    const dx = px(player), dy = py(player);
+    ctx.fillStyle = '#10101b';
+    ctx.fillRect(dx - 2, dy - 2, 5, 5);
     ctx.fillStyle = this.time % 0.8 < 0.5 ? '#ffffff' : '#ffd24a';
     ctx.fillRect(dx - 1, dy - 1, 3, 3);
   }

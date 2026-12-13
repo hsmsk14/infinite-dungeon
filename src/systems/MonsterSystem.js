@@ -33,10 +33,18 @@ export class MonsterSystem {
   // 시작 방을 제외한 모든 방에 몬스터를 배치한다
   spawnAll() {
     const map = this.map;
-    const rng = createRng((DUNGEON_SEED ^ 0x5bd1e995) >>> 0);
+    const rng = createRng((DUNGEON_SEED ^ map.seed) >>> 0);
+    const floor = map.floor;
     const others = map.rooms.slice(1); // 첫 방(시작 방)은 비워 둔다
     const pool = others.length > 0 ? others : map.rooms;
     for (const room of pool) {
+      if (room.kind === 'exit' && floor % 5 === 0) {
+        const site = map.sites.find(s => s.kind === 'exit');
+        const id = floor % 10 === 0 ? 'oracle' : 'guardian';
+        this.list.push(new Monster(this.nextId++, id, site.x, site.y, floor));
+        continue;
+      }
+      if (room.kind === 'shop' || room.kind === 'rest') continue;
       let count = 1 + Math.floor(rng() * 2); // 1~2마리
       if (room.w * room.h >= 90) count++; // 큰 방은 한 마리 더
       for (let k = 0; k < count; k++) {
@@ -48,8 +56,10 @@ export class MonsterSystem {
           const y = r * TILE + TILE / 2 + 5;
           if (Math.hypot(x - map.spawn.x, y - map.spawn.y) < MONSTER.minSpawnDist) continue;
           if (this.list.some((m) => Math.hypot(m.x - x, m.y - y) < 40)) continue;
-          const typeId = rng() < 0.6 ? 'slime' : 'goblin';
-          this.list.push(new Monster(this.nextId++, typeId, x, y));
+          const roll = rng();
+          const typeId = roll < .39 ? 'slime' : roll < .75 ? 'goblin' : 'shade';
+          const elite = (k === 0 && room.kind === 'treasure') || (floor > 1 && rng() < .12);
+          this.list.push(new Monster(this.nextId++, typeId, x, y, floor, elite));
           break;
         }
       }

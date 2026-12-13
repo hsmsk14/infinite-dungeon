@@ -13,6 +13,10 @@ import { TouchControls } from '../ui/TouchControls.js';
 import { drawHUD } from '../ui/HUD.js';
 import { drawHurtFlash, drawCombatHUD } from '../ui/CombatHUD.js';
 import { clamp, normalize } from '../utils/Math.js';
+import { newHero, recalc, reward, rollItem } from '../systems/Progression.js';
+import { saveRun } from '../systems/RunSave.js';
+import { drawSites } from '../ui/Sites.js';
+import { Panels } from '../ui/Panels.js';
 
 const FACE = {
   up: { x: 0, y: -1 },
@@ -27,29 +31,19 @@ export class Game {
     this.ctx = canvas.getContext('2d');
     this.input = new Input();
 
-    // 던전 맵과 렌더링용 캔버스 (한 번만 생성)
-    this.map = generateDungeon(DUNGEON_SEED);
-    this.mapCanvas = createMapCanvas(this.map);
     this.vignette = createVignetteCanvas();
-
-    // 플레이어는 출입구 바로 앞에서 시작
-    this.player = new Player();
-    this.player.x = this.map.spawn.x;
-    this.player.y = this.map.spawn.y;
-    this.player.dir = 'down';
-
     this.camera = new Camera(MAP_W, MAP_H);
-    this.camera.snapTo(this.player.x, this.player.y - 16);
-    this.minimap = new Minimap(this.map);
-    this.minimap.update(this.player, 0);
-
-    // 3주 차: 몬스터, 전투, 터치 조작
-    this.state = 'playing'; // playing | dead
-    this.deadTime = 0;
-    this.flow = new FlowField(this.map);
-    this.monsters = new MonsterSystem(this.map);
-    this.combat = new CombatSystem();
+    this.state = 'menu';
+    this.combat = new CombatSystem(m => reward(this, m));
     this.touch = new TouchControls(canvas, this.input);
+    this.panels = new Panels(this);
+    this.notices = [];
+    this.saveTimer = 0;
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => {
+      this.input.clear();
+      if (document.hidden) this.save();
+    });
 
     // 4주 차: 대시, 모바일/PC 모드 선택
     this.mode = null; // 'mobile' | 'pc'
@@ -70,7 +64,8 @@ export class Game {
     this.input.clear();
   }
 
-  start() {
+  start(data = null) {
+    this.restart(data);
     requestAnimationFrame((t) => {
       this.lastTime = t;
       requestAnimationFrame(this.loop);
@@ -79,22 +74,26 @@ export class Game {
 
   // 창 크기에 맞춰 화면 비율(800x448)을 유지하며 고해상도에서도 선명하게 맞춘다
   resize() {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, 1600 / Math.min(innerWidth, innerHeight * VIEW_W / VIEW_H));
     const scale = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
     const cssW = Math.floor(VIEW_W * scale);
     const cssH = Math.floor(VIEW_H * scale);
     this.canvas.style.width = cssW + 'px';
     this.canvas.style.height = cssH + 'px';
+    this.panels.resize(cssW, cssH);
     this.canvas.width = Math.max(1, Math.round(cssW * dpr));
     this.canvas.height = Math.max(1, Math.round(cssH * dpr));
     this.renderScale = this.canvas.width / VIEW_W;
+    if (this.panels.open) this.render();
   }
 
   loop(time) {
     const dt = Math.min((time - this.lastTime) / 1000, 0.05); // 탭 전환 후 순간이동 방지
     this.lastTime = time;
-    this.update(dt);
-    this.render();
+    if (!this.panels.open && !document.hidden) {
+      this.update(dt);
+      this.render();
+    }
     requestAnimationFrame(this.loop);
   }
 
@@ -109,6 +108,7 @@ export class Game {
   }
 
   update(dt) {
+    if (this.notices.length) this.notices = this.notices.filter(n => (n.time -= dt) > 0);
     if (this.state === 'dead') {
       this.updateDead(dt);
       return;
@@ -124,9 +124,10 @@ export class Game {
 
     if (this.dash.t > 0) {
       // 대시 중: 입력과 상관없이 대시 방향으로 빠르게 이동한다
-      this.dash.t = Math.max(0, this.dash.t - dt);
-      p.x += this.dash.x * DASH.speed * dt;
-      p.y += this.dash.y * DASH.speed * dt;
+      const step = Math.min(this.dash.t, dt);
+      this.dash.t -= step;
+      p.x += this.dash.x * DASH.speed * step;
+      p.y += this.dash.y * DASH.speed * step;
       p.moving = true;
       p.animTime += dt;
       p.frame = Math.floor(p.animTime / PLAYER.walkFrameTime) % 2;
@@ -156,17 +157,30 @@ export class Game {
     const held = this.input.isAttackHeld();
     this.flow.update(p.x, p.y - 5);
     this.combat.update(dt, p, this.monsters, held, pressed);
+    if (this.pendingSkill != null) {
+      const message = this.combat.cast(this.pendingSkill, p, this.monsters);
+      this.pendingSkill = null;
+      if (message) this.notify(message);
+    }
     this.monsters.update(dt, this.worldInfo());
+    const boss = this.boss;
+    if (boss && boss.state !== 'idle' && !this.bossSeen) {
+      this.bossSeen = true;
+      this.notify(`◆ BOSS  ${boss.type.name} ◆`, '#ff8e84');
+    }
 
     if (p.hp <= 0) {
       this.state = 'dead';
       this.deadTime = 0;
       p.moving = false;
       p.frame = 0;
+      this.save();
     }
 
     this.camera.follow(p.x, p.y - 16, dt);
     this.minimap.update(p, dt);
+    this.saveTimer += dt;
+    if (this.saveTimer >= 4) this.save();
   }
 
   // 대시 시작: 입력 방향(없으면 바라보는 방향)으로 짧게 돌진하며 무적
@@ -199,22 +213,70 @@ export class Game {
     if ((pressed || dashPressed) && this.deadTime >= COMBAT.restartDelay) this.restart();
   }
 
-  restart() {
+  notify(text, color = '#ffe094') {
+    this.notices.push({ text, color, time: 2.7 });
+    if (this.notices.length > 3) this.notices.shift();
+  }
+
+  get boss() { return this.monsters.list.find(m => m.boss && m.hp > 0); }
+
+  get nearby() {
+    return this.map.sites.find(s => !this.done.includes(s.kind) && Math.hypot(s.x - this.player.x, s.y - this.player.y) <= 52);
+  }
+
+  save() {
+    if (this.state === 'menu') return;
+    this.saveTimer = 0;
+    this.saveFailed = !saveRun(this);
+    return !this.saveFailed;
+  }
+
+  restart(data = null) {
+    this.seed = data?.seed ?? ((Math.random() * 4294967296) >>> 0);
+    this.player = Object.assign(new Player(), newHero(), data?.player);
+    recalc(this.player);
+    this.combat.reset();
+    this.enterFloor(data?.floor ?? 1, data);
+  }
+
+  enterFloor(floor, data = null) {
+    this.floor = floor;
+    const seed = (this.seed ^ Math.imul(floor, DUNGEON_SEED | 1)) >>> 0;
+    this.map = generateDungeon(seed, floor);
+    this.mapCanvas = createMapCanvas(this.map);
+    this.minimap = new Minimap(this.map);
+    this.done = data?.done ?? [];
+    this.stock = data?.stock ?? [rollItem(floor), rollItem(floor, 1), rollItem(floor, 2)];
+    this.bossSeen = false;
+    this.notices.length = 0;
     const p = this.player;
-    p.hp = p.maxHp;
-    p.mp = p.maxMp;
-    p.x = this.map.spawn.x;
-    p.y = this.map.spawn.y;
-    p.dir = 'down';
+    if (!data) Object.assign(p, this.map.spawn, { dir: 'down' });
     p.moving = false;
     this.monsters = new MonsterSystem(this.map);
     this.flow = new FlowField(this.map);
+    const kills = this.combat.kills;
     this.combat.reset();
+    this.combat.kills = data?.kills ?? kills;
+    if (data) {
+      this.minimap.restore(data.seen);
+      this.combat.timers = data.timers;
+      const living = new Map(data.enemies.map(m => [m.id, m]));
+      this.monsters.list = this.monsters.list.filter(m => living.has(m.id));
+      for (const m of this.monsters.list) {
+        const { x, y, hp, turn, attackCd } = living.get(m.id);
+        Object.assign(m, { x, y, hp, turn, attackCd });
+      }
+    }
+    this.input.clear();
+    this.touch.reset();
+    this.pendingSkill = null;
     this.dash.t = 0;
-    this.dash.cd = 0;
+    this.dash.cd = data?.dash ?? 0;
     this.state = 'playing';
     this.camera.snapTo(p.x, p.y - 16);
     this.minimap.update(p, 0);
+    this.notify(`FLOOR ${floor}  ·  ${this.boss ? '보스를 쓰러뜨리세요' : '청록색 계단을 찾으세요'}`);
+    this.save();
   }
 
   render() {
@@ -233,6 +295,7 @@ export class Game {
     ctx.drawImage(this.mapCanvas, cx, cy, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
     ctx.save();
     ctx.translate(-cx, -cy);
+    drawSites(ctx, this);
 
     // 발 위치(y) 순서로 그려 앞뒤 관계를 맞춘다. 화면 밖 몬스터는 건너뛴다.
     const visible = this.monsters.list.filter(
@@ -259,9 +322,10 @@ export class Game {
     // 화면 고정 요소: 비네팅, 피격 효과, HUD, 미니맵, 전투 HUD, 터치 UI
     ctx.drawImage(this.vignette, 0, 0);
     drawHurtFlash(ctx, this.combat, p);
-    drawHUD(ctx, this.player);
-    this.minimap.draw(ctx, this.player);
+    drawHUD(ctx, this);
+    this.minimap.draw(ctx, this.player, this);
     this.touch.draw(ctx, this.dash.cd > 0 ? 1 - this.dash.cd / DASH.cooldown : 1);
     drawCombatHUD(ctx, this);
+    this.panels.sync();
   }
 }

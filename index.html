@@ -4,16 +4,29 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>INFINITE DUNGEON</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles/main.css">
 </head>
 <body>
   <canvas id="game" tabindex="0"></canvas>
+  <div id="controls" hidden>
+    <div id="tools"><button data-panel="bag">가방</button><button data-panel="skills">스킬</button><button data-panel="pause">Ⅱ</button></div>
+    <div id="casts"></div>
+    <button id="use" hidden></button>
+  </div>
+  <dialog id="panel"><header><strong></strong><button aria-label="닫기">닫기 ×</button></header><section></section></dialog>
   <div id="menu">
-    <h1>INFINITE DUNGEON</h1>
-    <p>조작 방식을 선택하세요</p>
-    <div class="buttons">
-      <button id="btn-mobile" type="button">모바일<small>가상 조이스틱 + 공격/대시 버튼 (가로 화면)</small></button>
-      <button id="btn-pc" type="button">컴퓨터<small>WASD/방향키 · SPACE 공격 · SHIFT 대시</small></button>
+    <canvas id="scenery" aria-hidden="true"></canvas>
+    <h1 aria-label="INFINITE DUNGEON"><canvas id="title" width="220" height="80"></canvas></h1>
+    <div class="plate">
+      <p>조작 방식</p>
+      <div class="buttons">
+        <button id="btn-mobile" type="button" data-mode="mobile"><svg viewBox="0 0 24 24"><path d="M2 5H22V19H2ZM18 5V19M6 12H12M9 9V15M14 13H16M14 10H16"/></svg>모바일</button>
+        <button id="btn-pc" type="button" data-mode="pc"><svg viewBox="0 0 24 24"><path d="M2 3H22V16H2ZM12 16V21M6 21H18"/></svg>컴퓨터</button>
+      </div>
+      <small id="hint"></small>
+      <button id="continue" hidden></button>
+      <button id="new">새 게임</button>
     </div>
   </div>
   <script type="module" src="src/main.js"></script>
