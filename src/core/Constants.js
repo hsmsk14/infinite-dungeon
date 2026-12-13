@@ -48,3 +48,46 @@ export const MINIMAP = {
   scale: 2, // 타일 1칸 = 미니맵 2픽셀
   revealRadius: 7, // 플레이어 주변 몇 칸까지 지도에 기록할지
 };
+
+// ---- 3주 차: 몬스터 / 전투 / 터치 조작 ----
+
+// 몬스터 종류별 능력치 (speed: 초당 픽셀, windup: 공격 준비 시간(초), cooldown: 공격 후 대기(초))
+export const MONSTER_TYPES = {
+  slime: { name: 'SLIME', hp: 30, speed: 52, damage: 6, aggroRange: 150, attackRange: 22, windup: 0.45, cooldown: 1.2, barY: 26 },
+  goblin: { name: 'GOBLIN', hp: 45, speed: 78, damage: 10, aggroRange: 190, attackRange: 24, windup: 0.35, cooldown: 1.0, barY: 38 },
+};
+
+export const MONSTER = {
+  loseRangeMul: 1.7, // 인식 범위의 몇 배 멀어지면 추적을 포기할지
+  deathTime: 0.45, // 사망 연출 시간(초)
+  hitFlash: 0.12, // 피격 시 하얗게 번쩍이는 시간(초)
+  knockback: 170, // 피격 시 밀려나는 초기 속도
+  stun: 0.18, // 피격 시 멈칫하는 시간(초)
+  wanderRadius: 96, // 배회 반경(px)
+  minSpawnDist: 200, // 시작 위치와 최소 거리(px)
+  separation: 14, // 몬스터끼리 겹치지 않게 유지할 거리(px)
+};
+
+export const COMBAT = {
+  attackRange: 52, // 플레이어 공격 사거리(px)
+  attackArcCos: 0.3, // 공격 방향 기준 부채꼴 (cos 값, 작을수록 넓음)
+  cooldown: 0.4, // 공격 간격(초)
+  damageMin: 10,
+  damageMax: 16,
+  invuln: 0.7, // 피격 후 무적 시간(초)
+  bufferTime: 0.15, // 공격 입력 선입력 허용 시간(초)
+  slashTime: 0.16, // 공격 이펙트 시간(초)
+  restartDelay: 1.0, // 사망 후 다시 시작이 가능해지기까지(초)
+};
+
+// 모바일 터치 조작 (화면 왼쪽 = 가상 조이스틱, 오른쪽 = 공격)
+export const TOUCH = {
+  stickX: 90, // 조이스틱 기본 위치
+  stickY: VIEW_H - 96,
+  stickRadius: 44,
+  deadzone: 0.2,
+  attackX: VIEW_W - 72, // 공격 버튼 그림 위치
+  attackY: VIEW_H - 72,
+  attackRadius: 34,
+  attackZoneX: VIEW_W * 0.55, // 이 x보다 오른쪽을 터치하면 공격
+};

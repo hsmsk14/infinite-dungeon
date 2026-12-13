@@ -1,12 +1,18 @@
-import { VIEW_W, VIEW_H, MAP_W, MAP_H, DUNGEON_SEED } from './Constants.js';
+import { VIEW_W, VIEW_H, MAP_W, MAP_H, DUNGEON_SEED, COMBAT } from './Constants.js';
 import { Input } from './Input.js';
 import { Camera } from './Camera.js';
 import { Player } from '../entities/Player.js';
 import { generateDungeon } from '../world/DungeonMap.js';
 import { createMapCanvas, createVignetteCanvas } from '../world/Floor.js';
 import { moveWithCollision } from '../systems/CollisionSystem.js';
+import { FlowField } from '../systems/Pathfinding.js';
+import { MonsterSystem } from '../systems/MonsterSystem.js';
+import { CombatSystem } from '../systems/CombatSystem.js';
 import { Minimap } from '../ui/Minimap.js';
+import { TouchControls } from '../ui/TouchControls.js';
 import { drawHUD } from '../ui/HUD.js';
+import { drawHurtFlash, drawCombatHUD } from '../ui/CombatHUD.js';
+import { clamp } from '../utils/Math.js';
 
 export class Game {
   constructor(canvas) {
@@ -29,6 +35,14 @@ export class Game {
     this.camera.snapTo(this.player.x, this.player.y - 16);
     this.minimap = new Minimap(this.map);
     this.minimap.update(this.player, 0);
+
+    // 3주 차: 몬스터, 전투, 터치 조작
+    this.state = 'playing'; // playing | dead
+    this.deadTime = 0;
+    this.flow = new FlowField(this.map);
+    this.monsters = new MonsterSystem(this.map);
+    this.combat = new CombatSystem();
+    this.touch = new TouchControls(canvas, this.input);
 
     this.lastTime = 0;
     this.loop = this.loop.bind(this);
@@ -66,13 +80,34 @@ export class Game {
     requestAnimationFrame(this.loop);
   }
 
+  // 몬스터 갱신에 넘기는 정보
+  worldInfo() {
+    return {
+      player: this.player,
+      map: this.map,
+      flow: this.flow,
+      onHitPlayer: (m) => this.combat.hurtPlayer(this.player, m.type.damage),
+    };
+  }
+
   update(dt) {
+    if (this.state === 'dead') {
+      this.updateDead(dt);
+      return;
+    }
+
     const p = this.player;
     const prevX = p.x;
     const prevY = p.y;
 
     // 기존 이동 로직(입력, 대각선 보정, 방향, 애니메이션)을 그대로 사용한다
     p.update(dt, this.input);
+
+    // 터치 조이스틱은 아날로그 값이라, 방향은 더 큰 축 기준으로 정한다
+    if (p.moving && this.input.isTouchSteering()) {
+      const a = this.input.touchAxis;
+      p.dir = Math.abs(a.x) > Math.abs(a.y) ? (a.x > 0 ? 'right' : 'left') : a.y > 0 ? 'down' : 'up';
+    }
 
     // 이동량을 벽/장애물 충돌 판정으로 다시 적용한다
     const dx = p.x - prevX;
@@ -81,30 +116,95 @@ export class Game {
     p.y = prevY;
     moveWithCollision(p, dx, dy, this.map);
 
+    // 전투: 플레이어 공격 -> 몬스터 AI/공격
+    const pressed = this.input.consumePress();
+    const held = this.input.isAttackHeld();
+    this.flow.update(p.x, p.y - 5);
+    this.combat.update(dt, p, this.monsters, held, pressed);
+    this.monsters.update(dt, this.worldInfo());
+
+    if (p.hp <= 0) {
+      this.state = 'dead';
+      this.deadTime = 0;
+      p.moving = false;
+      p.frame = 0;
+    }
+
     this.camera.follow(p.x, p.y - 16, dt);
     this.minimap.update(p, dt);
   }
 
+  // 사망 상태: 플레이어는 움직이지 못하고, 잠시 뒤 공격 입력으로 다시 시작한다
+  updateDead(dt) {
+    this.deadTime += dt;
+    const pressed = this.input.consumePress();
+    this.combat.update(dt, this.player, this.monsters, false, false);
+    this.monsters.update(dt, this.worldInfo()); // 플레이어가 죽으면 몬스터는 배회로 돌아간다
+    this.camera.follow(this.player.x, this.player.y - 16, dt);
+    if (pressed && this.deadTime >= COMBAT.restartDelay) this.restart();
+  }
+
+  restart() {
+    const p = this.player;
+    p.hp = p.maxHp;
+    p.mp = p.maxMp;
+    p.x = this.map.spawn.x;
+    p.y = this.map.spawn.y;
+    p.dir = 'down';
+    p.moving = false;
+    this.monsters = new MonsterSystem(this.map);
+    this.flow = new FlowField(this.map);
+    this.combat.reset();
+    this.state = 'playing';
+    this.camera.snapTo(p.x, p.y - 16);
+    this.minimap.update(p, 0);
+  }
+
   render() {
     const ctx = this.ctx;
+    const p = this.player;
     ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
 
-    // 픽셀이 흐려지지 않도록 카메라 좌표는 정수로 맞춘다
-    const cx = Math.round(this.camera.x);
-    const cy = Math.round(this.camera.y);
+    // 픽셀이 흐려지지 않도록 카메라 좌표는 정수로 맞춘다 (피격 시 살짝 흔들림)
+    const shake = this.combat.shakeOffset();
+    const cx = clamp(Math.round(this.camera.x) + shake.x, 0, MAP_W - VIEW_W);
+    const cy = clamp(Math.round(this.camera.y) + shake.y, 0, MAP_H - VIEW_H);
 
-    // 월드: 맵 + 플레이어
+    // 월드: 맵 + 플레이어 + 몬스터
     ctx.drawImage(this.mapCanvas, cx, cy, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H);
     ctx.save();
     ctx.translate(-cx, -cy);
-    this.player.draw(ctx);
+
+    // 발 위치(y) 순서로 그려 앞뒤 관계를 맞춘다. 화면 밖 몬스터는 건너뛴다.
+    const visible = this.monsters.list.filter(
+      (m) => m.x > cx - 40 && m.x < cx + VIEW_W + 40 && m.y > cy - 40 && m.y < cy + VIEW_H + 80
+    );
+    const drawList = [];
+    drawList.push({
+      y: p.y,
+      draw: () => {
+        const dead = this.state === 'dead';
+        const blink = this.combat.invuln > 0 && Math.floor(this.combat.invuln * 20) % 2 === 0;
+        ctx.globalAlpha = dead ? 0.5 : blink ? 0.45 : 1;
+        p.draw(ctx);
+        ctx.globalAlpha = 1;
+      },
+    });
+    for (const m of visible) drawList.push({ y: m.y, draw: () => m.draw(ctx) });
+    drawList.sort((a, b) => a.y - b.y);
+    for (const item of drawList) item.draw();
+    for (const m of visible) m.drawBar(ctx);
+    this.combat.drawWorld(ctx);
     ctx.restore();
 
-    // 화면 고정 요소: 비네팅, HUD, 미니맵
+    // 화면 고정 요소: 비네팅, 피격 효과, HUD, 미니맵, 전투 HUD, 터치 UI
     ctx.drawImage(this.vignette, 0, 0);
+    drawHurtFlash(ctx, this.combat, p);
     drawHUD(ctx, this.player);
     this.minimap.draw(ctx, this.player);
+    this.touch.draw(ctx);
+    drawCombatHUD(ctx, this);
   }
 }
