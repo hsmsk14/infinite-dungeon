@@ -1,5 +1,6 @@
 import { COMBAT } from '../core/Constants.js';
 import { hasLineOfSight } from './Pathfinding.js';
+import { sound } from './Audio.js';
 
 export const skills = [
   { name: '회전참', cost: 12, cd: 3, radius: 92, color: '#ffc36b', text: '주변 적 전체에 피해' },
@@ -102,11 +103,13 @@ export class CombatSystem {
     }
 
     this.swing = { x: player.x, y: player.y - 12, angle: Math.atan2(dir.y, dir.x), t: 0 };
+    sound.play('attack');
     return true;
   }
 
   hit(p, m, dmg) {
     const killed = m.takeDamage(dmg, p.x, p.y);
+    sound.play('hit');
     this.addText(m.x, m.y - m.type.barY, '-' + dmg, killed ? '#ffd24a' : '#ffffff');
     if (killed) {
       this.effects.push({ x: m.x, y: m.y - 12, radius: 24, color: '#ffcf68', t: 0 });
@@ -140,6 +143,7 @@ export class CombatSystem {
     }
     const center = i === 1 ? targets[0] : p;
     this.effects.push({ x: center.x, y: center.y - 8, radius: i === 1 ? 32 : skill.radius, color: skill.color, t: 0, bolt: i === 1 });
+    sound.play('skill' + i);
     const damage = Math.round(p.atk * (i === 0 ? 1.5 : 2.9) * (1 + .2 * rank));
     for (const m of targets) this.hit(p, m, damage);
   }
@@ -152,6 +156,7 @@ export class CombatSystem {
     this.invuln = COMBAT.invuln;
     this.shake = 0.2;
     this.addText(player.x, player.y - 40, '-' + dmg, '#ff5a5a');
+    sound.play('hurt');
     return true;
   }
 

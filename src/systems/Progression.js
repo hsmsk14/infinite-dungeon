@@ -1,3 +1,5 @@
+import { sound } from './Audio.js';
+
 export const slots = { weapon: '무기', armor: '방어구', charm: '장신구' };
 export const grades = ['일반', '고급', '희귀', '영웅', '전설'];
 export const colors = ['#ebe4d3', '#80df86', '#78baff', '#d095ff', '#ffbe50'];
@@ -53,6 +55,7 @@ export function equip(p, item) {
 
 export function loot(game, item) {
   const p = game.player;
+  sound.play('item');
   if (p.bag.length >= 36) {
     const gold = Math.floor(item.price / 2);
     p.gold += gold;
@@ -71,6 +74,7 @@ export function reward(game, m) {
   p.xp += xp;
   p.gold += gold;
   game.combat.addText(m.x, m.y - 14, `+${xp} XP  +${gold} G`, '#ffda73');
+  const before = p.level;
   while (p.xp >= requiredXp(p.level)) {
     p.xp -= requiredXp(p.level);
     p.level++;
@@ -80,6 +84,7 @@ export function reward(game, m) {
     p.mp = p.maxMp;
     game.notify(`LEVEL UP  ◆  LV ${p.level}  ·  스킬 포인트 +1`, '#fff086');
   }
+  if (p.level > before) sound.play('levelup');
   if (m.boss || m.elite || Math.random() < .22) loot(game, rollItem(game.floor, m.boss ? 3 : m.elite ? 1 : 0));
   if (m.boss) game.notify(`${m.type.name} 격파 · 출구 개방`);
 }

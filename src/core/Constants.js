@@ -99,6 +99,12 @@ export const TOUCH = {
 };
 
 // 대시: 짧은 시간 빠르게 이동하며 그동안 무적
+// 효과음 (Web Audio API로 코드에서 생성)
+export const AUDIO = {
+  volume: 0.35, // 전체 음량 (0~1)
+  minGap: 0.035, // 같은 효과음이 겹쳐 울리지 않게 하는 최소 간격(초)
+};
+
 export const DASH = {
   speed: 420,
   time: 0.16,

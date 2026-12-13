@@ -1,6 +1,7 @@
 import { skills } from '../systems/CombatSystem.js';
 import { colors, grades, labels, slots, loot, equip, requiredXp, rollItem } from '../systems/Progression.js';
 import { sites } from './Sites.js';
+import { sound } from '../systems/Audio.js';
 
 const names = { bag: '가방', skills: '스킬', pause: '탐험 기록' };
 const keys = { KeyI: 'bag', KeyB: 'bag', KeyU: 'skills', Escape: 'pause', KeyE: 'use' };
@@ -164,6 +165,8 @@ export class Panels {
       for (const [id, [name, color]] of Object.entries(sites)) this.row(`◆  ${name} ${g.done.includes(id) ? '· 완료' : ''}`, color);
       const row = this.row(g.saveFailed ? '저장 공간을 확인하세요' : '4초마다 자동 저장');
       this.action(row, '저장 후 타이틀', () => { if (g.save()) location.reload(); });
+      const audio = this.row(sound.muted ? '효과음 꺼짐' : '효과음 켜짐');
+      this.action(audio, sound.muted ? '소리 켜기' : '음소거', () => sound.setMuted(!sound.muted));
     } else if (kind === 'shop') {
       this.row('층마다 바뀌는 상품 · 장비 판매는 가방에서 가능합니다.');
       for (const item of g.stock) {
