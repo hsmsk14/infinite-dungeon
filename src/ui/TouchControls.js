@@ -7,9 +7,12 @@ export class TouchControls {
   constructor(canvas, input) {
     this.canvas = canvas;
     this.input = input;
-    this.enabled = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    this.enabled = false; // 모바일 모드에서만 터치 UI를 보여 준다
+    this.active = false; // 시작 화면에서 모드를 고르기 전에는 입력을 받지 않는다
+    this.mode = null;
     this.stickId = null;
     this.attackId = null;
+    this.dashId = null;
     this.base = { x: TOUCH.stickX, y: TOUCH.stickY };
     this.knob = { x: TOUCH.stickX, y: TOUCH.stickY };
 
@@ -35,8 +38,16 @@ export class TouchControls {
     };
   }
 
+  setMode(mode) {
+    this.mode = mode;
+    this.enabled = mode === 'mobile';
+    this.active = true;
+    this.reset();
+  }
+
   onDown(e) {
     this.canvas.focus();
+    if (!this.active) return;
     if (e.pointerType === 'mouse') {
       if (e.button === 0) {
         this.input.mouseAttack = true;
@@ -44,10 +55,14 @@ export class TouchControls {
       }
       return;
     }
-    this.enabled = true; // 터치가 한 번이라도 있으면 터치 UI를 보여 준다
+    if (!this.enabled) return;
     e.preventDefault();
     const p = this.toLocal(e);
-    if (p.x >= TOUCH.attackZoneX) {
+    if (Math.hypot(p.x - TOUCH.dashX, p.y - TOUCH.dashY) <= TOUCH.dashRadius + 10) {
+      if (this.dashId !== null) return;
+      this.dashId = e.pointerId;
+      this.input.queueDash();
+    } else if (p.x >= TOUCH.attackZoneX) {
       if (this.attackId !== null) return;
       this.attackId = e.pointerId;
       this.input.touchAttack = true;
@@ -82,12 +97,14 @@ export class TouchControls {
       this.attackId = null;
       this.input.touchAttack = false;
     }
+    if (e.pointerId === this.dashId) this.dashId = null;
   }
 
   // 창을 벗어나거나 탭이 숨겨지면 모든 터치 입력을 푼다
   reset() {
     this.stickId = null;
     this.attackId = null;
+    this.dashId = null;
     this.input.touchAxis = { x: 0, y: 0 };
     this.input.touchAttack = false;
     this.input.mouseAttack = false;
@@ -123,7 +140,8 @@ export class TouchControls {
     this.input.touchAxis = { x: ax, y: ay };
   }
 
-  draw(ctx) {
+  // dashReady: 0(쿨다운 시작)~1(사용 가능)
+  draw(ctx, dashReady = 1) {
     if (!this.enabled) return;
     const active = this.stickId !== null;
     const R = TOUCH.stickRadius;
@@ -161,6 +179,28 @@ export class TouchControls {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('공격', TOUCH.attackX, TOUCH.attackY + 1);
+
+    // 대시 버튼 (쿨다운 중에는 어둡게 + 진행 호)
+    const dp = this.dashId !== null;
+    ctx.globalAlpha = dp ? 0.95 : 0.6;
+    ctx.fillStyle = dp ? 'rgba(70,140,230,0.85)' : 'rgba(42,82,181,0.55)';
+    ctx.strokeStyle = '#e8c860';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(TOUCH.dashX, TOUCH.dashY, TOUCH.dashRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    if (dashReady < 1) {
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(TOUCH.dashX, TOUCH.dashY, TOUCH.dashRadius - 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * dashReady);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText('대시', TOUCH.dashX, TOUCH.dashY + 1);
     ctx.restore();
   }
 }

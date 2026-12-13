@@ -1,4 +1,4 @@
-import { VIEW_W, VIEW_H, MAP_W, MAP_H, DUNGEON_SEED, COMBAT } from './Constants.js';
+import { VIEW_W, VIEW_H, MAP_W, MAP_H, DUNGEON_SEED, COMBAT, DASH, PLAYER } from './Constants.js';
 import { Input } from './Input.js';
 import { Camera } from './Camera.js';
 import { Player } from '../entities/Player.js';
@@ -12,7 +12,14 @@ import { Minimap } from '../ui/Minimap.js';
 import { TouchControls } from '../ui/TouchControls.js';
 import { drawHUD } from '../ui/HUD.js';
 import { drawHurtFlash, drawCombatHUD } from '../ui/CombatHUD.js';
-import { clamp } from '../utils/Math.js';
+import { clamp, normalize } from '../utils/Math.js';
+
+const FACE = {
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+};
 
 export class Game {
   constructor(canvas) {
@@ -44,12 +51,23 @@ export class Game {
     this.combat = new CombatSystem();
     this.touch = new TouchControls(canvas, this.input);
 
+    // 4주 차: 대시, 모바일/PC 모드 선택
+    this.mode = null; // 'mobile' | 'pc'
+    this.dash = { t: 0, cd: 0, x: 0, y: 1 };
+
     this.lastTime = 0;
     this.loop = this.loop.bind(this);
 
     this.resize = this.resize.bind(this);
     window.addEventListener('resize', this.resize);
     this.resize();
+  }
+
+  // 시작 화면에서 고른 조작 모드를 적용한다
+  setMode(mode) {
+    this.mode = mode === 'mobile' ? 'mobile' : 'pc';
+    this.touch.setMode(this.mode);
+    this.input.clear();
   }
 
   start() {
@@ -100,13 +118,30 @@ export class Game {
     const prevX = p.x;
     const prevY = p.y;
 
-    // 기존 이동 로직(입력, 대각선 보정, 방향, 애니메이션)을 그대로 사용한다
-    p.update(dt, this.input);
+    // 대시 쿨다운/입력 처리
+    this.dash.cd = Math.max(0, this.dash.cd - dt);
+    if (this.input.consumeDash()) this.startDash();
 
-    // 터치 조이스틱은 아날로그 값이라, 방향은 더 큰 축 기준으로 정한다
-    if (p.moving && this.input.isTouchSteering()) {
-      const a = this.input.touchAxis;
-      p.dir = Math.abs(a.x) > Math.abs(a.y) ? (a.x > 0 ? 'right' : 'left') : a.y > 0 ? 'down' : 'up';
+    if (this.dash.t > 0) {
+      // 대시 중: 입력과 상관없이 대시 방향으로 빠르게 이동한다
+      this.dash.t = Math.max(0, this.dash.t - dt);
+      p.x += this.dash.x * DASH.speed * dt;
+      p.y += this.dash.y * DASH.speed * dt;
+      p.moving = true;
+      p.animTime += dt;
+      p.frame = Math.floor(p.animTime / PLAYER.walkFrameTime) % 2;
+      p.dir = Math.abs(this.dash.x) > Math.abs(this.dash.y)
+        ? (this.dash.x > 0 ? 'right' : 'left')
+        : this.dash.y > 0 ? 'down' : 'up';
+    } else {
+      // 기존 이동 로직(입력, 대각선 보정, 방향, 애니메이션)을 그대로 사용한다
+      p.update(dt, this.input);
+
+      // 터치 조이스틱은 아날로그 값이라, 방향은 더 큰 축 기준으로 정한다
+      if (p.moving && this.input.isTouchSteering()) {
+        const a = this.input.touchAxis;
+        p.dir = Math.abs(a.x) > Math.abs(a.y) ? (a.x > 0 ? 'right' : 'left') : a.y > 0 ? 'down' : 'up';
+      }
     }
 
     // 이동량을 벽/장애물 충돌 판정으로 다시 적용한다
@@ -134,14 +169,34 @@ export class Game {
     this.minimap.update(p, dt);
   }
 
+  // 대시 시작: 입력 방향(없으면 바라보는 방향)으로 짧게 돌진하며 무적
+  startDash() {
+    if (this.dash.cd > 0 || this.dash.t > 0) return;
+    const axis = this.input.getAxis();
+    const v = normalize(axis.x, axis.y);
+    let dx = v.x;
+    let dy = v.y;
+    if (dx === 0 && dy === 0) {
+      const f = FACE[this.player.dir] || FACE.down;
+      dx = f.x;
+      dy = f.y;
+    }
+    this.dash.x = dx;
+    this.dash.y = dy;
+    this.dash.t = DASH.time;
+    this.dash.cd = DASH.cooldown;
+    this.combat.invuln = Math.max(this.combat.invuln, DASH.time + 0.06);
+  }
+
   // 사망 상태: 플레이어는 움직이지 못하고, 잠시 뒤 공격 입력으로 다시 시작한다
   updateDead(dt) {
     this.deadTime += dt;
     const pressed = this.input.consumePress();
+    const dashPressed = this.input.consumeDash();
     this.combat.update(dt, this.player, this.monsters, false, false);
     this.monsters.update(dt, this.worldInfo()); // 플레이어가 죽으면 몬스터는 배회로 돌아간다
     this.camera.follow(this.player.x, this.player.y - 16, dt);
-    if (pressed && this.deadTime >= COMBAT.restartDelay) this.restart();
+    if ((pressed || dashPressed) && this.deadTime >= COMBAT.restartDelay) this.restart();
   }
 
   restart() {
@@ -155,6 +210,8 @@ export class Game {
     this.monsters = new MonsterSystem(this.map);
     this.flow = new FlowField(this.map);
     this.combat.reset();
+    this.dash.t = 0;
+    this.dash.cd = 0;
     this.state = 'playing';
     this.camera.snapTo(p.x, p.y - 16);
     this.minimap.update(p, 0);
@@ -204,7 +261,7 @@ export class Game {
     drawHurtFlash(ctx, this.combat, p);
     drawHUD(ctx, this.player);
     this.minimap.draw(ctx, this.player);
-    this.touch.draw(ctx);
+    this.touch.draw(ctx, this.dash.cd > 0 ? 1 - this.dash.cd / DASH.cooldown : 1);
     drawCombatHUD(ctx, this);
   }
 }

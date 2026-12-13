@@ -90,4 +90,14 @@ export const TOUCH = {
   attackY: VIEW_H - 72,
   attackRadius: 34,
   attackZoneX: VIEW_W * 0.55, // 이 x보다 오른쪽을 터치하면 공격
+  dashX: VIEW_W - 152, // 대시 버튼 그림 위치
+  dashY: VIEW_H - 52,
+  dashRadius: 30,
+};
+
+// 대시: 짧은 시간 빠르게 이동하며 그동안 무적
+export const DASH = {
+  speed: 420,
+  time: 0.16,
+  cooldown: 0.8,
 };

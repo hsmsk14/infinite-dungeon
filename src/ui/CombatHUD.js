@@ -36,7 +36,7 @@ export function drawCombatHUD(ctx, game) {
   if (!game.touch.enabled) {
     ctx.fillStyle = '#c9c4d8';
     ctx.textAlign = 'left';
-    ctx.fillText('SPACE / J / 클릭: 공격', 16, VIEW_H - 20);
+    ctx.fillText('SPACE / J / 클릭: 공격   SHIFT / L: 대시', 16, VIEW_H - 20);
   }
 
   if (game.state === 'dead') {

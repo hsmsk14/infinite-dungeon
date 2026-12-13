@@ -6,6 +6,7 @@ const MOVE_KEYS = {
   KeyD: 'right', ArrowRight: 'right',
 };
 const ATTACK_KEYS = new Set(['Space', 'KeyJ', 'KeyK']);
+const DASH_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyL']);
 
 export class Input {
   constructor() {
@@ -15,6 +16,7 @@ export class Input {
     this.touchAttack = false; // 터치 공격 중인가
     this.mouseAttack = false; // 마우스 왼쪽 버튼을 누르고 있는가
     this.pressQueued = false; // 새로 눌린 공격 입력 (한 번만 소비됨)
+    this.dashQueued = false; // 새로 눌린 대시 입력 (한 번만 소비됨)
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onKeyUp = this.onKeyUp.bind(this);
     this.clear = this.clear.bind(this);
@@ -24,6 +26,11 @@ export class Input {
   }
 
   onKeyDown(e) {
+    if (DASH_KEYS.has(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) this.dashQueued = true;
+      return;
+    }
     if (ATTACK_KEYS.has(e.code)) {
       e.preventDefault();
       if (!e.repeat) this.pressQueued = true;
@@ -56,6 +63,17 @@ export class Input {
     this.touchAttack = false;
     this.mouseAttack = false;
     this.pressQueued = false;
+    this.dashQueued = false;
+  }
+
+  queueDash() {
+    this.dashQueued = true;
+  }
+
+  consumeDash() {
+    const v = this.dashQueued;
+    this.dashQueued = false;
+    return v;
   }
 
   // 키보드 이동 축 값 (x, y: -1~1). 반대 키를 같이 누르면 상쇄된다.
